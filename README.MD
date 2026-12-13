@@ -20,7 +20,19 @@ flowchart LR
     H --> T
 ```
 
+
+## Portal
+
+**Ask a PDF**
+
+![Ask a PDF](docs/PDF_Asks.png)
+
+**Inspect an image, with report and ticket approval**
+
+![Inspect an image](docs/inspect.png)
+
 ## Agents
+
 
 - **PDF agent:** splits an uploaded PDF into chunks, embeds them with BGE Large EN, finds the closest chunks to a question, and answers from them with page citations.
 - **Image agent:** sends a product photo to the vision model and returns a structured result with defect type, location, severity and confidence.
