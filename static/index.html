@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multimodal Assistant</title>
+<style>
+  :root { --navy:#0B1F3A; --panel:#12294A; --line:#1F3A63; --orange:#F28C28; --cream:#F5EBDD; --muted:#9FB0C8; --red:#E5534B; --green:#3FB950; --amber:#E3B341; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--navy); color:var(--cream); font-family:Segoe UI, Arial, sans-serif; }
+  header { padding:18px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; }
+  header h1 span { color:var(--orange); }
+  .tabs { display:flex; gap:8px; padding:16px 28px 0; }
+  .tab { background:var(--panel); color:var(--muted); border:1px solid var(--line); padding:10px 18px; border-radius:6px; cursor:pointer; font-weight:600; }
+  .tab.active { color:var(--navy); background:var(--orange); border-color:var(--orange); }
+  .view { display:none; padding:16px 28px 28px; }
+  .view.active { display:block; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:14px; }
+  .panel h2 { margin:0 0 12px; font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  button { background:var(--orange); color:var(--navy); border:0; padding:10px 18px; border-radius:6px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  input[type=text] { flex:1; background:var(--navy); border:1px solid var(--line); color:var(--cream); padding:11px; border-radius:6px; font-size:14px; }
+  input[type=text]:focus { outline:none; border-color:var(--orange); }
+  input[type=file] { color:var(--muted); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #answer, #pdfStatus { white-space:pre-wrap; line-height:1.55; }
+  .src { color:var(--muted); font-size:12px; margin-top:10px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  img#preview { max-width:100%; border-radius:6px; border:1px solid var(--line); display:none; }
+  .kv { margin-bottom:12px; }
+  .kv .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:3px; }
+  .badge { display:inline-block; padding:3px 12px; border-radius:12px; font-weight:700; color:var(--navy); }
+  @media (max-width:800px) { .grid { grid-template-columns:1fr; } }
+
+  .report { white-space:pre-wrap; background:var(--navy); border:1px solid var(--line); border-radius:6px; padding:12px; font-family:Consolas, monospace; font-size:13px; line-height:1.5; margin-top:6px; }  
+  .ticket { border:1px solid var(--orange); border-radius:6px; padding:12px; margin-top:14px; line-height:1.5; }
+  .ticket .k { color:var(--orange); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; }
+
+</style>
+</head>
+<body>
+<header><h1>Multimodal <span>Assistant</span></h1></header>
+
+<div class="tabs">
+  <div class="tab active" data-v="pdf">Ask a PDF</div>
+  <div class="tab" data-v="img">Inspect an image</div>
+</div>
+
+<section class="view active" id="pdf">
+  <div class="panel">
+    <h2>1. Upload a PDF</h2>
+    <div class="row"><input type="file" id="pdfFile" accept=".pdf"><button id="pdfBtn">Upload</button></div>
+    <div id="pdfStatus" class="src"></div>
+  </div>
+  <div class="panel">
+    <h2>2. Ask a question</h2>
+    <div class="row"><input type="text" id="q" placeholder="Ask something about the document"><button id="askBtn">Ask</button></div>
+  </div>
+  <div class="panel" id="answerPanel" style="display:none">
+    <h2>Answer</h2>
+    <div id="answer"></div>
+    <div class="src" id="sources"></div>
+  </div>
+</section>
+
+<section class="view" id="img">
+  <div class="panel">
+    <h2>Upload a product image</h2>
+    <div class="row"><input type="file" id="imgFile" accept="image/*"><button id="imgBtn">Inspect</button></div>
+  </div>
+  <div class="grid">
+    <div class="panel"><h2>Image</h2><img id="preview"></div>
+    <div class="panel"><h2>Result</h2><div id="result" class="src">No result yet.</div></div>
+  </div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; };
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x => x.classList.remove('active'));
+  t.classList.add('active'); $(t.dataset.v).classList.add('active');
+});
+
+$('pdfBtn').onclick = async () => {
+  const f = $('pdfFile').files[0]; if (!f) return;
+  $('pdfBtn').disabled = true; $('pdfStatus').textContent = 'Indexing...';
+  try {
+    const fd = new FormData(); fd.append('file', f);
+    const r = await fetch('/upload-pdf', { method: 'POST', body: fd });
+    const d = await r.json();
+    $('pdfStatus').textContent = `Indexed ${d.chunks} chunks from "${d.doc}".`;
+  } catch (e) { $('pdfStatus').textContent = 'Upload failed.'; }
+  $('pdfBtn').disabled = false;
+};
+
+async function ask() {
+  const q = $('q').value.trim(); if (!q) return;
+  $('askBtn').disabled = true; $('askBtn').textContent = 'Thinking...';
+  try {
+    const r = await fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
+    const d = await r.json();
+    $('answerPanel').style.display = 'block';
+    $('answer').textContent = d.answer;
+    $('sources').textContent = 'Sources: ' + d.sources.map(s => `${s[0]} p${s[1]}`).join(', ');
+  } catch (e) { $('answerPanel').style.display = 'block'; $('answer').textContent = 'Something went wrong.'; }
+  $('askBtn').disabled = false; $('askBtn').textContent = 'Ask';
+}
+$('askBtn').onclick = ask;
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+
+$('imgFile').onchange = () => {
+  const f = $('imgFile').files[0]; if (!f) return;
+  $('preview').src = URL.createObjectURL(f); $('preview').style.display = 'block';
+};
+
+$('imgBtn').onclick = async () => {
+  const f = $('imgFile').files[0]; if (!f) return;
+  $('imgBtn').disabled = true; $('imgBtn').textContent = 'Inspecting...';
+  try {
+    const fd = new FormData(); fd.append('file', f);
+    const r = await fetch('/inspect', { method: 'POST', body: fd });
+    const d = await r.json();
+    const color = d.defect_found ? (d.severity === 'high' ? 'var(--red)' : 'var(--amber)') : 'var(--green)';
+    $('result').className = '';
+    $('result').innerHTML = `
+      <div class="kv"><span class="badge" style="background:${color}">${d.defect_found ? 'DEFECT FOUND' : 'NO DEFECT'}</span></div>
+      <div class="kv"><div class="k">Type</div>${esc(d.defect_type)}</div>
+      <div class="kv"><div class="k">Location</div>${esc(d.location)}</div>
+      <div class="kv"><div class="k">Severity</div>${esc(d.severity)}</div>
+      <div class="kv"><div class="k">Confidence</div>${esc(d.confidence)}</div>
+      <div class="kv"><div class="k">Summary</div>${esc(d.summary)}</div>
+      <div class="kv"><div class="k">Report</div><div class="report" id="rep">${esc(d.report)}</div></div>
+      <button onclick="navigator.clipboard.writeText($('rep').textContent)">Copy report</button>
+      ${d.ticket ? `
+      <div class="ticket">
+        <div class="k">Ticket draft #${d.ticket.id}, needs your approval</div>
+        <div><b>${esc(d.ticket.title)}</b></div>
+        <div class="src">Priority: ${esc(d.ticket.priority)} | Team: ${esc(d.ticket.assigned_team)}</div>
+        <div>${esc(d.ticket.description)}</div>
+        <div class="row" id="tkActions" style="margin-top:10px">
+          <button onclick="decide(${d.ticket.id}, 'approve')">Approve</button>
+          <button onclick="decide(${d.ticket.id}, 'reject')" style="background:var(--navy);color:var(--cream);border:1px solid var(--line)">Reject</button>
+        </div>
+        <div class="src" id="tkStatus">Status: pending approval</div>
+      </div>` : ''}`;
+  } catch (e) { $('result').textContent = 'Inspection failed.'; }
+  $('imgBtn').disabled = false; $('imgBtn').textContent = 'Inspect';
+};
+
+async function decide(id, action) {
+  const r = await fetch(`/tickets/${id}/${action}`, { method: 'POST' });
+  const d = await r.json();
+  $('tkActions').style.display = 'none';
+  $('tkStatus').textContent = 'Status: ' + d.status;
+}
+</script>
+</body>
+</html>
